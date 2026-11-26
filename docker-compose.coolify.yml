@@ -44,8 +44,9 @@ services:
       <<: *monica-env
     volumes:
       - monica-storage:/var/www/html/storage
+    # Not on the compose default network: the proxy is not on it, and Traefik picking that address
+    # answers every request with a 504. Coolify attaches the network the proxy reaches it on.
     networks:
-      - default
       - ai
     healthcheck:
       test: ['CMD', 'php', '-r', "exit((int) ! @file_get_contents('http://127.0.0.1/up'));"]
