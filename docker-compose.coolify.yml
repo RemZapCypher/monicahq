@@ -64,9 +64,8 @@ services:
     image: monica-coolify:latest
     restart: unless-stopped
     init: true
-    entrypoint: []
     # The image's crontab runs as www-data, which cannot write the SQLite file the monica user owns.
-    command:
+    entrypoint:
       - sh
       - -c
       - "echo '* * * * * php /var/www/html/artisan schedule:run' > /var/spool/cron/crontabs/monica && chmod 600 /var/spool/cron/crontabs/monica && exec busybox crond -f -l 8 -L /proc/1/fd/1"
