@@ -1,0 +1,91 @@
+# Production deployment on Coolify (Docker Compose build pack).
+#
+# One small server: SQLite instead of a database server, jobs run in the request (sync queue), and a
+# second container from the same image runs the scheduler. Everything Monica writes, the SQLite file
+# included, lives in the monica-storage volume, so a redeploy keeps the data.
+#
+# Set in Coolify before the first deploy:
+#   APP_KEY  base64:… key (generate with: echo "base64:$(openssl rand -base64 32)"). Never change it
+#            afterwards: Monica encrypts data with it.
+#   APP_URL  the public address, e.g. https://monica.example.com. Set the same address as the
+#            domain of the "monica" service in Coolify.
+# Optional: MONICA_REGISTRATION_ENABLED=false once your account exists.
+#
+# The "ai" network is shared with the Hermes agent, which reaches Monica at http://monica (port 80).
+
+x-monica-env: &monica-env
+  APP_ENV: production
+  APP_DEBUG: 'false'
+  APP_KEY: ${APP_KEY}
+  APP_URL: ${APP_URL}
+  APP_TRUSTED_PROXIES: '*'
+  DB_CONNECTION: sqlite
+  DB_DATABASE: /var/www/html/storage/monica.sqlite
+  CACHE_STORE: database
+  SESSION_DRIVER: database
+  QUEUE_CONNECTION: sync
+  LOG_CHANNEL: stderr
+  MAIL_MAILER: ${MAIL_MAILER:-log}
+  MONICA_SELF_HOSTED: 'true'
+  MONICA_REGISTRATION_ENABLED: ${MONICA_REGISTRATION_ENABLED:-true}
+  MONICA_SEARCH_ENGINE_INDEXING: 'false'
+  PHP_MEMORY_LIMIT: 256M
+  PHP_OPCACHE_MEMORY_CONSUMPTION: '64'
+
+services:
+  monica:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: monica-coolify:latest
+    restart: unless-stopped
+    init: true
+    environment:
+      <<: *monica-env
+    volumes:
+      - monica-storage:/var/www/html/storage
+    networks:
+      - default
+      - ai
+    healthcheck:
+      test: ['CMD', 'php', '-r', "exit((int) ! @file_get_contents('http://127.0.0.1/up'));"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # Runs `artisan schedule:run` every minute (reminders, clean-ups). It starts once the application
+  # reports itself healthy, so the migrations have already run.
+  cron:
+    image: monica-coolify:latest
+    restart: unless-stopped
+    init: true
+    entrypoint: []
+    # The image's crontab runs as www-data, which cannot write the SQLite file the monica user owns.
+    command:
+      - sh
+      - -c
+      - "echo '* * * * * php /var/www/html/artisan schedule:run' > /var/spool/cron/crontabs/monica && chmod 600 /var/spool/cron/crontabs/monica && exec busybox crond -f -l 8 -L /proc/1/fd/1"
+    user: root
+    environment:
+      <<: *monica-env
+    volumes:
+      - monica-storage:/var/www/html/storage
+    depends_on:
+      monica:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+volumes:
+  monica-storage:
+
+networks:
+  ai:
+    external: true
