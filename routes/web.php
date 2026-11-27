@@ -137,6 +137,7 @@ use App\Http\Controllers\App\Vaults\ContactDuplicateDismissalController;
 use App\Http\Controllers\App\Vaults\ContactDuplicateSearchController;
 use App\Http\Controllers\App\Vaults\ContactFavouriteController;
 use App\Http\Controllers\App\Vaults\ContactFieldRowController;
+use App\Http\Controllers\App\Vaults\ContactGraphController;
 use App\Http\Controllers\App\Vaults\ContactGroupController;
 use App\Http\Controllers\App\Vaults\ContactLifeEventCandidateController;
 use App\Http\Controllers\App\Vaults\ContactLifeEventController;
@@ -438,6 +439,8 @@ Route::middleware(['auth', 'active', 'verified:auth.verification.notice'])->grou
     Route::match(['GET', 'QUERY'], 'vaults/{vault}/contacts/deletion', [ContactDeletionController::class, 'show'])->name('contacts.deletion.show');
     Route::delete('vaults/{vault}/contacts', [ContactDeletionController::class, 'destroy'])->name('contacts.deletion.destroy');
     Route::put('vaults/{vault}/contacts/categories', [ContactCategoryController::class, 'update'])->name('contacts.categories.update');
+
+    Route::get('vaults/{vault}/graph', [ContactGraphController::class, 'index'])->name('contactGraph.index');
 
     Route::get('vaults/{vault}/contacts/{filter?}', [ContactController::class, 'index'])
         ->whereIn('filter', ContactGroupingEnum::values())
