@@ -45,12 +45,13 @@ class ContactGraphViewModel
 
         $owner = $contacts->firstWhere('is_me', true);
         $categories = $this->categoriesByContact();
+        $details = $this->detailsByContact();
 
         $people = $contacts
             ->reject(fn (Contact $contact): bool => $contact->is_me)
             ->map(fn (Contact $contact): array => [
                 'id' => (string) $contact->uuid,
-                'name' => $contact->name,
+                'name' => $this->describedName($contact->name, $details[$contact->id] ?? []),
                 'url' => route('contacts.show', ['vault' => $this->vault, 'contact' => $contact]),
                 'categories' => $categories[$contact->id] ?? [],
             ])
@@ -65,6 +66,53 @@ class ContactGraphViewModel
             people: $people,
             settings: $settings,
         )->tree();
+    }
+
+    /**
+     * The person's name followed by what their fields say, in the order the graph reads a name:
+     * company or college, role, context, then the area and the city of their address.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private function describedName(string $name, array $values): string
+    {
+        /** @var array<string, string> $cities */
+        $cities = config('contact-graph.cities');
+        $address = is_array($values['address'] ?? null) ? $values['address'] : [];
+        $city = (string) ($address['city'] ?? '');
+
+        $parts = [
+            $name,
+            $values['organisation'] ?? null,
+            $values['school'] ?? null,
+            ...explode(', ', (string) ($values['job_role'] ?? '')),
+            ...explode(', ', (string) ($values['met_context'] ?? '')),
+            $address['street'] ?? null,
+            $city === '' ? null : (array_search($city, $cities, true) ?: $city),
+        ];
+
+        return implode(', ', array_values(array_filter(array_map(fn ($part): string => trim((string) $part), $parts), fn (string $part): bool => $part !== '')));
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    private function detailsByContact(): array
+    {
+        $details = [];
+
+        FieldValue::query()
+            ->where('vault_id', $this->vault->id)
+            ->where('valuable_type', new Contact()->getMorphClass())
+            ->whereIn('field_key', ['organisation', 'school', 'job_role', 'met_context', 'address'])
+            ->where('is_detached', false)
+            ->orderBy('id')
+            ->get(['valuable_id', 'field_key', 'value_string', 'value_text', 'value_json'])
+            ->each(function (FieldValue $value) use (&$details): void {
+                $details[$value->valuable_id][$value->field_key] ??= $value->field_key === 'address'
+                    ? $value->value_json
+                    : ($value->value_string ?? $value->value_text);
+            });
+
+        return $details;
     }
 
     /** @return array<int, list<string>> */
